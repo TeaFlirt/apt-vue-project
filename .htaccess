@@ -1,0 +1,24 @@
+# ============================================
+# 🚀 Node.js + Passenger на Sprinthost
+# ============================================
+
+# 🔹 Включаем Passenger
+PassengerEnabled on
+PassengerAppRoot /home/f1242760/domains/f1242760.xsph.ru/public_html
+PassengerAppType node
+PassengerStartupFile test-passenger.js
+
+# 🔹 Переменные окружения
+SetEnv NODE_ENV production
+
+RewriteEngine On
+
+# Статические файлы
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
+# Vue Router
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.html [L]
