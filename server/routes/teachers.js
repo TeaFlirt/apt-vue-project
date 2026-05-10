@@ -46,6 +46,56 @@ function buildTeacherUpdate(body) {
   }
 }
 
+const TEST_TEACHER_SURNAMES = ['Иванов', 'Петров', 'Смирнов', 'Кузнецов', 'Попова', 'Соколова', 'Лебедев', 'Козлова', 'Новикова', 'Морозова']
+const TEST_TEACHER_NAMES = ['Александр', 'Дмитрий', 'Сергей', 'Андрей', 'Ирина', 'Ольга', 'Мария', 'Елена', 'Наталья', 'Виктор']
+const TEST_TEACHER_PATRONYMICS = ['Александрович', 'Дмитриевич', 'Сергеевич', 'Андреевич', 'Игоревна', 'Викторовна', 'Петровна', 'Сергеевна', 'Алексеевна', 'Николаевич']
+const TEST_TEACHER_DEPARTMENTS = ['Фортепианное отделение', 'Струнные инструменты', 'Вокальное искусство', 'Духовые и ударные', 'Теория музыки', 'Подготовительное отделение']
+const TEST_TEACHER_POSITIONS = ['Преподаватель', 'Старший преподаватель', 'Доцент', 'Профессор', 'Заведующий отделением', 'Ассистент']
+const TEST_TEACHER_DEGREES = ['Высшее музыкальное образование', 'Кандидат наук', 'Магистр', 'Бакалавр', 'Лауреат конкурсов', 'Без учёной степени']
+const TEST_TEACHER_SUBJECTS = ['Фортепиано, сольфеджио', 'Скрипка, ансамбль', 'Вокал, хоровое пение', 'Гитара, ансамбль', 'Теория музыки', 'Музыкальная литература']
+const TEST_TEACHER_PHOTOS = ['/images/teachers/alekseev.jpg', '/images/teachers/borisova.jpg', '/images/teachers/dmitriev.jpg', '/images/teachers/efimova.jpg', '/images/teachers/grigorieva.jpg']
+
+function formatDate(date) {
+  return date.toISOString().split('T')[0]
+}
+
+function buildTestTeachers(startId, batchId, count = 100) {
+  return Array.from({ length: count }, (_, index) => {
+    const surname = TEST_TEACHER_SURNAMES[index % TEST_TEACHER_SURNAMES.length]
+    const name = TEST_TEACHER_NAMES[(index + 2) % TEST_TEACHER_NAMES.length]
+    const patronymic = TEST_TEACHER_PATRONYMICS[(index + 4) % TEST_TEACHER_PATRONYMICS.length]
+    const department = TEST_TEACHER_DEPARTMENTS[index % TEST_TEACHER_DEPARTMENTS.length]
+    const position = TEST_TEACHER_POSITIONS[index % TEST_TEACHER_POSITIONS.length]
+    const degree = TEST_TEACHER_DEGREES[index % TEST_TEACHER_DEGREES.length]
+    const subjects = TEST_TEACHER_SUBJECTS[index % TEST_TEACHER_SUBJECTS.length]
+    const photo = TEST_TEACHER_PHOTOS[index % TEST_TEACHER_PHOTOS.length]
+    const year = 1972 + (index % 18)
+    const birthDate = new Date(year, index % 12, (index % 27) + 1)
+    const hireYear = 2005 + (index % 15)
+    const hireDate = new Date(hireYear, index % 12, (index % 27) + 1)
+
+    return {
+      id: startId + index,
+      full_name: `${surname} ${name} ${patronymic}`,
+      birth_date: formatDate(birthDate),
+      department,
+      position,
+      email: `teacher-test-${batchId}-${index + 1}@example.com`,
+      phone: `+7 (901) ${String(100 + (index % 900)).padStart(3, '0')}-${String(10 + (index % 90)).padStart(2, '0')}-${String(10 + ((index * 9) % 90)).padStart(2, '0')}`,
+      office: String(100 + (index % 50)),
+      hire_date: formatDate(hireDate),
+      photo,
+      subjects,
+      degree,
+      experience_years: 5 + (index % 25),
+      is_test: true,
+      test_batch: batchId,
+      created_at: new Date(),
+      updated_at: new Date(),
+    }
+  })
+}
+
 router.get('/', async (req, res) => {
   try {
     const teachers = await getCollection('teachers')
@@ -238,6 +288,53 @@ router.delete('/:id', adminMiddleware, async (req, res) => {
     }
 
     res.json({ success: true, message: 'Преподаватель удалён', user: req.user })
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message })
+  }
+})
+
+router.post('/bulk-test', adminMiddleware, async (req, res) => {
+  try {
+    const teachers = await getCollection('teachers')
+    const startId = await getNextNumericId('teachers')
+    const batchId = Date.now().toString()
+    const docs = buildTestTeachers(startId, batchId)
+
+    await teachers.insertMany(docs)
+
+    res.status(201).json({
+      success: true,
+      message: 'Добавлено 100 тестовых преподавателей',
+      inserted: docs.length,
+      test_batch: batchId,
+    })
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message })
+  }
+})
+
+router.post('/bulk-delete', adminMiddleware, async (req, res) => {
+  try {
+    const teachers = await getCollection('teachers')
+    const testRows = await teachers
+      .find({ is_test: true })
+      .sort({ created_at: -1 })
+      .limit(100)
+      .project({ id: 1 })
+      .toArray()
+
+    if (testRows.length === 0) {
+      return res.json({ success: true, deleted: 0, message: 'Тестовых записей нет' })
+    }
+
+    const ids = testRows.map((row) => row.id)
+    const result = await teachers.deleteMany({ id: { $in: ids } })
+
+    res.json({
+      success: true,
+      deleted: result.deletedCount,
+      message: `Удалено ${result.deletedCount} тестовых преподавателей`,
+    })
   } catch (error) {
     res.status(500).json({ success: false, error: error.message })
   }

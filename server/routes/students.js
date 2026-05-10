@@ -44,6 +44,49 @@ function buildStudentUpdate(body) {
   }
 }
 
+const TEST_STUDENT_SURNAMES = ['Иванов', 'Петров', 'Смирнов', 'Кузнецов', 'Попов', 'Соколов', 'Лебедев', 'Козлов', 'Новиков', 'Морозов']
+const TEST_STUDENT_NAMES = ['Алексей', 'Илья', 'Артём', 'Данила', 'Михаил', 'Егор', 'Никита', 'Денис', 'Владислав', 'Сергей']
+const TEST_STUDENT_PATRONYMICS = ['Алексеевич', 'Ильич', 'Артёмович', 'Данилович', 'Михайлович', 'Егорович', 'Никитич', 'Денисович', 'Владиславович', 'Сергеевич']
+const TEST_STUDENT_SPECIALTIES = ['Фортепиано', 'Скрипка', 'Вокал', 'Гитара', 'Флейта', 'Кларнет', 'Ударные', 'Сольфеджио', 'Ансамбль', 'Теория музыки']
+const TEST_STUDENT_STATUSES = ['учится', 'выпущен', 'отчислен']
+
+function formatDate(date) {
+  return date.toISOString().split('T')[0]
+}
+
+function buildTestStudents(startId, batchId, count = 100) {
+  return Array.from({ length: count }, (_, index) => {
+    const surname = TEST_STUDENT_SURNAMES[index % TEST_STUDENT_SURNAMES.length]
+    const name = TEST_STUDENT_NAMES[(index + 3) % TEST_STUDENT_NAMES.length]
+    const patronymic = TEST_STUDENT_PATRONYMICS[(index + 6) % TEST_STUDENT_PATRONYMICS.length]
+    const specialty = TEST_STUDENT_SPECIALTIES[index % TEST_STUDENT_SPECIALTIES.length]
+    const status = TEST_STUDENT_STATUSES[index % TEST_STUDENT_STATUSES.length]
+    const year = 2008 + (index % 8)
+    const birthDate = new Date(year, index % 12, (index % 27) + 1)
+    const enrollmentYear = 2020 + (index % 5)
+    const enrollmentDate = new Date(enrollmentYear, index % 8, (index % 27) + 1)
+
+    return {
+      id: startId + index,
+      full_name: `${surname} ${name} ${patronymic}`,
+      birth_date: formatDate(birthDate),
+      group_number: `ТЕСТ-${String(index + 1).padStart(3, '0')}`,
+      specialty,
+      email: `student-test-${batchId}-${index + 1}@example.com`,
+      phone: `+7 (900) ${String(100 + (index % 900)).padStart(3, '0')}-${String(10 + (index % 90)).padStart(2, '0')}-${String(10 + ((index * 7) % 90)).padStart(2, '0')}`,
+      address: `г. Ангарск, ул. Тестовая, д. ${index + 1}`,
+      enrollment_date: formatDate(enrollmentDate),
+      photo: '',
+      gpa: Number((3.2 + (index % 18) * 0.1).toFixed(2)),
+      status,
+      is_test: true,
+      test_batch: batchId,
+      created_at: new Date(),
+      updated_at: new Date(),
+    }
+  })
+}
+
 router.get('/', async (req, res) => {
   try {
     const students = await getCollection('students')
@@ -179,6 +222,53 @@ router.delete('/:id', adminMiddleware, async (req, res) => {
     }
 
     res.json({ success: true, message: 'Студент удалён' })
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message })
+  }
+})
+
+router.post('/bulk-test', adminMiddleware, async (req, res) => {
+  try {
+    const students = await getCollection('students')
+    const startId = await getNextNumericId('students')
+    const batchId = Date.now().toString()
+    const docs = buildTestStudents(startId, batchId)
+
+    await students.insertMany(docs)
+
+    res.status(201).json({
+      success: true,
+      message: 'Добавлено 100 тестовых студентов',
+      inserted: docs.length,
+      test_batch: batchId,
+    })
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message })
+  }
+})
+
+router.post('/bulk-delete', adminMiddleware, async (req, res) => {
+  try {
+    const students = await getCollection('students')
+    const testRows = await students
+      .find({ is_test: true })
+      .sort({ created_at: -1 })
+      .limit(100)
+      .project({ id: 1 })
+      .toArray()
+
+    if (testRows.length === 0) {
+      return res.json({ success: true, deleted: 0, message: 'Тестовых записей нет' })
+    }
+
+    const ids = testRows.map((row) => row.id)
+    const result = await students.deleteMany({ id: { $in: ids } })
+
+    res.json({
+      success: true,
+      deleted: result.deletedCount,
+      message: `Удалено ${result.deletedCount} тестовых студентов`,
+    })
   } catch (error) {
     res.status(500).json({ success: false, error: error.message })
   }
